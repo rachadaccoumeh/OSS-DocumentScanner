@@ -186,6 +186,7 @@ export async function importAndScanImageOrPdfFromUris({ canGoToView = true, docu
 
         // now we process PDF files
         // We do it in batch of 5 to prevent memory issues
+        const pdfImageSources = new Map<string, string>();
         const pdfImages = await doInBatch(
             pdf,
             (pdfPath: string) =>
@@ -199,6 +200,7 @@ export async function importAndScanImageOrPdfFromUris({ canGoToView = true, docu
                             compressFormat: 'png', // in case images are with transparent background we need to use png
                             compressQuality: imageExportSettings.imageQuality
                         });
+                        pdfImages.forEach((img) => pdfImageSources.set(img, pdfPath));
                         DEV_LOG && console.log('importFromPdf done ', pdfPath, pdfImages, Date.now() - start, 'ms');
                         resolve(pdfImages);
                     } catch (error) {
@@ -243,7 +245,8 @@ export async function importAndScanImageOrPdfFromUris({ canGoToView = true, docu
                             ]);
                         }
                         DEV_LOG && console.log('importFromImage done', sourceImagePath, Date.now() - start, 'ms');
-                        resolve({ quads, imagePath: sourceImagePath, qrcode, imageWidth: imageSize.width, imageHeight: imageSize.height, imageRotation, undos: [], redos: [] });
+                        const sourceFilePath = pdfImageSources.get(sourceImagePath) || sourceImagePath;
+                        resolve({ quads, imagePath: sourceImagePath, qrcode, imageWidth: imageSize.width, imageHeight: imageSize.height, imageRotation, undos: [], redos: [], sourceFilePath });
                     } catch (error) {
                         reject(error);
                     }
@@ -362,6 +365,7 @@ export async function importAndScanImageOrPdfFromUris({ canGoToView = true, docu
                                                 sourceImageWidth: item.imageWidth,
                                                 sourceImageHeight: item.imageHeight,
                                                 sourceImageRotation: item.imageRotation,
+                                                sourceFilePath: item.sourceFilePath,
                                                 // rotation: item.imageRotation,
                                                 ...(CARD_APP
                                                     ? {
@@ -385,17 +389,45 @@ export async function importAndScanImageOrPdfFromUris({ canGoToView = true, docu
                 ).flat();
                 DEV_LOG && console.log('pagesToAdd', document?.id, JSON.stringify(pagesToAdd));
                 if (pagesToAdd.length) {
-                    const nbPagesBefore = document?.pages.length ?? 0;
                     if (document) {
+                        const nbPagesBefore = document.pages.length ?? 0;
                         await document.addPages(pagesToAdd);
                         await document.save({}, true);
                         showSnack({ message: lc('imported_nb_pages', pagesToAdd.length) });
+                        await goToDocumentAfterScan(document, nbPagesBefore, canGoToView);
+                        return document;
                     } else {
-                        document = await OCRDocument.createDocument(pagesToAdd, folder);
+                        const grouped = new Map<string, PageData[]>();
+                        for (const page of pagesToAdd) {
+                            const isPdf = page.sourceFilePath?.toLowerCase().endsWith(PDF_EXT);
+                            const key = isPdf ? page.sourceFilePath : '__images__';
+                            if (!grouped.has(key)) {
+                                grouped.set(key, []);
+                            }
+                            grouped.get(key).push(page);
+                        }
+                        let firstDoc;
+                        let docCount = 0;
+                        for (const groupPages of grouped.values()) {
+                            if (groupPages.length === 0) continue;
+                            const doc = await OCRDocument.createDocument(groupPages, folder);
+                            docCount++;
+                            if (!firstDoc) {
+                                firstDoc = doc;
+                                await goToDocumentAfterScan(doc, 0, canGoToView);
+                            }
+                        }
+                        const importedDocCount = [...grouped.keys()].filter(k => k !== '__images__').length;
+                        const importedImageCount = grouped.get('__images__')?.length ?? 0;
+                        if (importedDocCount > 0 && importedImageCount > 0) {
+                            showSnack({ message: lc('imported_nb_documents', importedDocCount) + ' + ' + lc('imported_nb_pages', importedImageCount) });
+                        } else if (importedDocCount > 0) {
+                            showSnack({ message: lc('imported_nb_documents', importedDocCount) });
+                        } else {
+                            showSnack({ message: lc('imported_nb_pages', importedImageCount) });
+                        }
+                        return firstDoc;
                     }
-
-                    await goToDocumentAfterScan(document, nbPagesBefore, canGoToView);
-                    return document;
                 }
             }
         }

@@ -47,6 +47,7 @@ export interface ImportImageData {
     qrcode?: QRCodeData;
     undos?: any[];
     redos?: any[];
+    sourceFilePath?: string;
 }
 
 export interface ImageConfig {
@@ -701,6 +702,7 @@ export interface PageData extends ImageConfig, Partial<Page> {
     bitmap?;
     image?;
     sourceImage?;
+    sourceFilePath?: string;
 }
 
 export class OCRPage extends Observable implements Page {

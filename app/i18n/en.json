@@ -247,6 +247,7 @@
   "import_settings": "import settings",
   "import_settings_desc": "import all settings from a previous backup",
   "imported": "imported",
+  "imported_nb_documents": "imported %1$s documents",
   "imported_nb_pages": "imported %1$s pages",
   "importing": "importing",
   "inapp": {
